@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#fce7f3" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="혼쭐 투두" />
+<title>혼쭐 투두 — AI 할 일 미루기 방지 매니저</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  html, body {
+    font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+  body {
+    background: linear-gradient(160deg, #fef3c7 0%, #fce7f3 45%, #ddd6fe 100%);
+    background-attachment: fixed;
+    min-height: 100dvh;
+  }
+  /* Animations */
+  @keyframes pop { 0%{transform:scale(.6);opacity:0} 60%{transform:scale(1.06)} 100%{transform:scale(1);opacity:1} }
+  .pop-in { animation: pop .3s cubic-bezier(.34,1.56,.64,1) both; }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-5px)} 40%{transform:translateX(5px)} 60%{transform:translateX(-3px)} 80%{transform:translateX(3px)} }
+  .shake { animation: shake .5s ease-in-out infinite; }
+  @keyframes wiggle { 0%,100%{transform:rotate(-2deg)} 50%{transform:rotate(2deg)} }
+  .wiggle { animation: wiggle 2s ease-in-out infinite; }
+  @keyframes glow { 0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,.45)} 50%{box-shadow:0 0 0 10px rgba(244,63,94,0)} }
+  .glow { animation: glow 1.8s ease-in-out infinite; }
+  @keyframes slideUp { from{transform:translateY(100%)} to{transform:translateY(0)} }
+  .slide-up { animation: slideUp .25s cubic-bezier(.32,.72,0,1); }
+  @keyframes fadeIn { from{opacity:0} to{opacity:1} }
+  .fade-in { animation: fadeIn .2s; }
+  /* Scrollbar */
+  .no-scrollbar::-webkit-scrollbar { display:none }
+  .no-scrollbar { -ms-overflow-style:none; scrollbar-width:none }
+  /* Form */
+  input[type="time"]::-webkit-calendar-picker-indicator { opacity:.6 }
+  .task-strike { text-decoration: line-through; color:#94a3b8 }
+  /* Safe areas */
+  .pt-safe { padding-top: calc(env(safe-area-inset-top, 0px) + 0.5rem) }
+  .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem) }
+  .bottom-safe { bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem) }
+</style>
+</head>
+<body class="text-slate-800">
+
+<!-- App container — mobile-first, max-w on desktop -->
+<div class="mx-auto w-full max-w-md min-h-[100dvh] flex flex-col">
+
+  <!-- Sticky Header -->
+  <header class="pt-safe px-5 pb-3 sticky top-0 z-20 backdrop-blur-md bg-white/40 border-b border-white/40">
+    <div class="flex items-center justify-between">
+      <div class="min-w-0">
+        <h1 class="text-xl font-black tracking-tight">
+          혼쭐 투두 <span class="text-rose-500">⚡</span>
+        </h1>
+        <p class="text-[11px] text-slate-500 leading-tight mt-0.5">AI한테 혼나기 싫으면 지금 시작해</p>
+      </div>
+      <button id="resetBtn" class="text-[11px] text-slate-400 active:text-rose-500 px-2 py-1.5 rounded-lg">초기화</button>
+    </div>
+  </header>
+
+  <!-- Main scroll area -->
+  <main class="flex-1 px-4 pt-4 pb-32 space-y-4 overflow-y-auto">
+
+    <!-- Character Hero Card -->
+    <section class="bg-white rounded-3xl shadow-lg shadow-rose-100/50 p-5">
+      <div class="flex items-center gap-4">
+        <div id="charFace" class="text-7xl select-none wiggle leading-none">😊</div>
+        <div class="flex-1 min-w-0">
+          <div id="charName" class="font-extrabold text-base">AI 매니저</div>
+          <div id="charMood" class="text-xs text-slate-500 mt-0.5">기분: 평온함</div>
+          <div class="mt-2">
+            <div class="flex justify-between items-center mb-1">
+              <span class="text-[10px] font-bold text-slate-500">미룸 지수</span>
+              <span id="procPct" class="text-[11px] font-black">0%</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div id="procBar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-500" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stats inline -->
+      <div class="grid grid-cols-3 gap-2 mt-4">
+        <div class="bg-slate-50 rounded-xl py-2 text-center">
+          <div class="text-[10px] text-slate-500">전체</div>
+          <div id="statTotal" class="text-lg font-black text-slate-700 leading-tight">0</div>
+        </div>
+        <div class="bg-emerald-50 rounded-xl py-2 text-center">
+          <div class="text-[10px] text-emerald-600">완료</div>
+          <div id="statDone" class="text-lg font-black text-emerald-600 leading-tight">0</div>
+        </div>
+        <div class="bg-rose-50 rounded-xl py-2 text-center">
+          <div class="text-[10px] text-rose-600">미룸</div>
+          <div id="statLate" class="text-lg font-black text-rose-600 leading-tight">0</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Character picker — horizontal swipe -->
+    <section>
+      <h2 class="text-xs font-bold text-slate-600 mb-2 px-1">매니저 캐릭터</h2>
+      <div id="charPicker" class="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4 snap-x"></div>
+    </section>
+
+    <!-- Task list -->
+    <section class="bg-white rounded-3xl shadow-lg shadow-rose-100/50 p-4">
+      <div class="flex items-center justify-between mb-3 px-1">
+        <h2 class="font-bold text-sm">📋 오늘의 할 일</h2>
+        <span id="taskCount" class="text-[11px] text-slate-400"></span>
+      </div>
+      <ul id="taskList" class="space-y-2"></ul>
+      <div id="emptyMsg" class="text-center text-slate-400 py-10 text-xs leading-relaxed px-4">
+        할 일이 없네...<br/>진짜 할 게 없는 거야, 미루고 있는 거야? 🤨
+      </div>
+    </section>
+
+    <!-- AI Message Log -->
+    <section class="bg-gradient-to-br from-slate-900 to-slate-800 rounded-3xl shadow-lg p-4 text-white">
+      <h2 class="font-bold text-sm mb-3 flex items-center gap-2">
+        <span class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
+        AI 매니저 메시지함
+      </h2>
+      <div id="msgLog" class="space-y-2 max-h-64 overflow-y-auto no-scrollbar pr-1"></div>
+    </section>
+
+    <p class="text-center text-[10px] text-slate-400 pt-2">데이터는 폰에만 저장돼. 새로고침해도 안 사라짐.</p>
+  </main>
+
+  <!-- Floating Add Button -->
+  <button id="fab" class="fixed bottom-safe left-1/2 -translate-x-1/2 z-30 bg-rose-500 active:bg-rose-600 active:scale-95 text-white font-bold rounded-full shadow-2xl shadow-rose-500/40 px-7 py-4 flex items-center gap-2 transition-all">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    할 일 추가
+  </button>
+</div>
+
+<!-- Bottom Sheet — Add Task -->
+<div id="sheetBackdrop" class="fixed inset-0 z-40 bg-black/40 fade-in hidden" aria-hidden="true"></div>
+<div id="sheet" class="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-3xl shadow-2xl translate-y-full transition-transform duration-300 ease-out">
+  <div class="px-5 pt-3 pb-safe" style="padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.25rem)">
+    <div class="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-4"></div>
+    <h2 class="font-bold text-base mb-3">📝 오늘 할 일 추가</h2>
+    <form id="taskForm" class="space-y-3">
+      <input id="taskInput" required maxlength="60" type="text" placeholder="할 일을 적어봐 (예: 알고리즘 1문제)"
+             class="w-full px-4 py-3.5 rounded-2xl border-2 border-slate-200 focus:border-rose-400 focus:outline-none text-sm" />
+      <div class="flex items-center gap-2">
+        <label class="text-xs font-bold text-slate-500">⏰ 마감</label>
+        <input id="timeInput" required type="time"
+               class="flex-1 px-4 py-3.5 rounded-2xl border-2 border-slate-200 focus:border-rose-400 focus:outline-none text-sm font-medium" />
+      </div>
+      <p class="text-[11px] text-slate-400">시간이 지나도 체크 안 하면 AI가 가만 안 둡니다.</p>
+      <div class="flex gap-2 pt-1">
+        <button type="button" id="sheetCancel" class="flex-1 py-3.5 rounded-2xl bg-slate-100 active:bg-slate-200 font-bold text-sm">취소</button>
+        <button type="submit" class="flex-[2] py-3.5 rounded-2xl bg-rose-500 active:bg-rose-600 text-white font-bold text-sm">추가하기</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="fixed top-4 left-4 right-4 max-w-md mx-auto hidden z-[60]"></div>
+
+<script>
+// =========== AI Characters ===========
+const CHARACTERS = {
+  tsun: {
+    name: "츤데레 상사",
+    emoji: { calm:"😤", warn:"😒", angry:"😠", happy:"😳" },
+    mood: { calm:"흥, 봐주는 척", warn:"슬슬 짜증남", angry:"분노 게이지 MAX", happy:"...별로 안 기뻐" },
+    nag: [
+      "흥, 별로 기대도 안 했어. 어차피 못 할 줄 알았다고.",
+      "야, 너 진짜... 뭐 하는 거야? 내가 옆에서 봐주니까 만만해?",
+      "딱히 너 걱정해서 그러는 거 아니야. 그냥... 일정이 밀리면 내가 곤란하니까.",
+      "한 번만 더 미루면 진짜 가만 안 둔다. 알겠어?",
+      "쳇, 혼자선 아무것도 못 하지? 어쩔 수 없네, 한 번만 봐준다."
+    ],
+    cheer: [
+      "흥, 이 정도는 당연한 거지. 잘했다고는 안 해.",
+      "...뭐, 나쁘진 않네. 다음 것도 빨리 해.",
+      "별로 칭찬할 만큼은 아니지만... 수고했어. 딱 이번만이야!"
+    ]
+  },
+  trainer: {
+    name: "스파르타 트레이너",
+    emoji: { calm:"💪", warn:"😤", angry:"🔥", happy:"😎" },
+    mood: { calm:"전투 준비", warn:"경고 발령", angry:"화염 방사 중", happy:"오늘 좀 하네" },
+    nag: [
+      "지금 뭐 하는 거야! 당장 시작해! 핑계 댈 시간에 한 줄이라도 더 해!",
+      "네가 미룬 1분이 1년 뒤의 너를 망친다. 정신 차려라!",
+      "성공한 사람들은 지금 이 시간에 뭘 하고 있을까? 너처럼 미루고 있을까?",
+      "변명은 패배자의 언어다. 일어나서 시작해!",
+      "오늘의 너를 이기지 못하면 내일도 똑같다. GO!"
+    ],
+    cheer: [
+      "그래, 이거지! 한계를 넘어선 그 한 발자국!",
+      "잘했다! 이 페이스 그대로 다음 미션 가자!",
+      "GOOD! 너는 어제의 너를 이겼다!"
+    ]
+  },
+  cute: {
+    name: "우쭈쭈 친구",
+    emoji: { calm:"🥰", warn:"🥺", angry:"😭", happy:"🤩" },
+    mood: { calm:"널 사랑해", warn:"걱정돼...", angry:"엉엉엉", happy:"꺄아 최고야" },
+    nag: [
+      "아잉~ 우리 애기 또 미루고 있쪄요? 쪼끔만 해보쟈 응? 응?",
+      "오빠/언니 미루면 슬퍼... 🥺 한 입만 해보면 안 될까용?",
+      "아이고~ 우리 천재가 잠깐 쉬고 있구나? 쉬는 시간 끝~! 화이팅띵!",
+      "흐엉 미루지마... 너 할 수 있는 거 내가 다 알고 있단 말야 ㅠㅠ",
+      "쪼옥— 뽀뽀해줄게 그러니까 한 번만 해보쟈? 응? 응응응?"
+    ],
+    cheer: [
+      "꺄아아악!!! 우리 애기 진짜 천재야!!! 세상에 이런 사람이 또 있을까?!",
+      "역시 내 사람이야!! 나 너 자랑할 거야 어디 가서!!",
+      "미쳤다 미쳤어 진짜... 너 때문에 심장이 터질 것 같아 💖"
+    ]
+  }
+};
+
+// =========== State ===========
+const STORE_KEY = "honjul_todo_v1";
+let state = load() || { tasks: [], char: "tsun", messages: [], notifiedIds: [] };
+
+function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)); } catch { return null; } }
+function save() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+
+// =========== Helpers ===========
+const $ = (id) => document.getElementById(id);
+function uid() { return Math.random().toString(36).slice(2,9); }
+function todayAt(timeStr) {
+  const [h,m] = timeStr.split(":").map(Number);
+  const d = new Date(); d.setHours(h,m,0,0); return d.getTime();
+}
+function fmtTime(ts) {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+}
+function pick(arr) { return arr[Math.floor(Math.random()*arr.length)]; }
+function escapeHtml(s) { return s.replace(/[&<>"']/g, c=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+// =========== Compute ===========
+function computeProcrastination() {
+  const now = Date.now();
+  const tasks = state.tasks;
+  if (!tasks.length) return { pct:0, level:"calm", late:0, done:0 };
+  let weighted = 0, max = 0, late = 0, done = 0;
+  tasks.forEach(t => {
+    max += 1;
+    if (t.done) { done++; return; }
+    const overdueMs = now - t.deadline;
+    if (overdueMs > 0) {
+      late++;
+      const hours = Math.min(overdueMs / 3600000, 6);
+      weighted += 0.5 + (hours/6)*0.5;
+    }
+  });
+  const pct = Math.round((weighted / Math.max(max,1)) * 100);
+  let level = "calm";
+  if (pct >= 70) level = "angry";
+  else if (pct >= 35) level = "warn";
+  else if (done && done === tasks.length) level = "happy";
+  return { pct, level, late, done };
+}
+
+// =========== Render ===========
+function renderCharPicker() {
+  const wrap = $("charPicker"); wrap.innerHTML = "";
+  Object.entries(CHARACTERS).forEach(([key,c]) => {
+    const active = state.char === key;
+    const btn = document.createElement("button");
+    btn.className = `flex-shrink-0 snap-start min-w-[100px] px-3 py-2.5 rounded-2xl border-2 transition active:scale-95 ${
+      active ? "border-rose-500 bg-rose-50" : "border-slate-200 bg-white"}`;
+    btn.innerHTML = `
+      <div class="text-2xl leading-none mb-1">${c.emoji.calm}</div>
+      <div class="text-[11px] font-bold text-slate-700 whitespace-nowrap">${c.name}</div>`;
+    btn.onclick = () => {
+      state.char = key; save(); renderAll();
+      pushMessage("system", `안녕, 오늘부터 내가 너의 매니저야.`);
+    };
+    wrap.appendChild(btn);
+  });
+}
+
+function renderCharacter() {
+  const c = CHARACTERS[state.char];
+  const { pct, level } = computeProcrastination();
+  $("charFace").textContent = c.emoji[level];
+  $("charName").textContent = c.name;
+  $("charMood").textContent = "기분: " + c.mood[level];
+  $("procBar").style.width = pct + "%";
+  $("procPct").textContent = pct + "%";
+  const face = $("charFace");
+  face.classList.remove("wiggle", "shake");
+  face.classList.add(level === "angry" ? "shake" : "wiggle");
+}
+
+function renderTasks() {
+  const list = $("taskList"); list.innerHTML = "";
+  const sorted = [...state.tasks].sort((a,b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    return a.deadline - b.deadline;
+  });
+  $("emptyMsg").style.display = sorted.length ? "none" : "block";
+  $("taskCount").textContent = sorted.length ? `${sorted.length}개` : "";
+
+  const now = Date.now();
+  sorted.forEach(t => {
+    const overdue = !t.done && now > t.deadline;
+    const li = document.createElement("li");
+    li.className = `flex items-center gap-3 p-3 rounded-2xl border-2 transition pop-in ${
+      t.done ? "bg-emerald-50 border-emerald-200" :
+      overdue ? "bg-rose-50 border-rose-300 glow" :
+      "bg-slate-50 border-slate-200"}`;
+    li.innerHTML = `
+      <button data-act="toggle" data-id="${t.id}" class="w-7 h-7 rounded-full border-2 flex items-center justify-center flex-shrink-0 transition active:scale-90 ${
+        t.done ? "bg-emerald-500 border-emerald-500 text-white" : "border-slate-300 bg-white"
+      }">${t.done ? "✓" : ""}</button>
+      <div class="flex-1 min-w-0">
+        <div class="font-medium text-sm ${t.done ? "task-strike" : ""} truncate">${escapeHtml(t.text)}</div>
+        <div class="text-[11px] mt-0.5 ${overdue ? "text-rose-600 font-bold" : "text-slate-500"}">
+          ⏰ ${fmtTime(t.deadline)}${overdue ? " · 마감 지남!" : t.done ? " · 완료" : ""}
+        </div>
+      </div>
+      <button data-act="del" data-id="${t.id}" class="text-slate-300 active:text-rose-500 text-lg p-1 -mr-1">✕</button>`;
+    list.appendChild(li);
+  });
+
+  $("statTotal").textContent = state.tasks.length;
+  $("statDone").textContent = state.tasks.filter(t=>t.done).length;
+  $("statLate").textContent = state.tasks.filter(t=>!t.done && now>t.deadline).length;
+}
+
+function renderMessages() {
+  const log = $("msgLog");
+  log.innerHTML = "";
+  if (!state.messages.length) {
+    log.innerHTML = `<div class="text-slate-500 text-xs italic">아직 메시지가 없어. 할 일 하나 추가해봐.</div>`;
+    return;
+  }
+  state.messages.slice(-30).reverse().forEach(m => {
+    const div = document.createElement("div");
+    const tone = m.kind === "nag" ? "border-rose-400 bg-rose-500/10" :
+                 m.kind === "cheer" ? "border-emerald-400 bg-emerald-500/10" :
+                 "border-slate-400 bg-slate-700/30";
+    div.className = `border-l-4 ${tone} rounded-r-lg p-2 pop-in`;
+    div.innerHTML = `<div class="text-[10px] text-slate-400">${m.time} · ${m.from}</div>
+                     <div class="text-xs leading-snug">${escapeHtml(m.text)}</div>`;
+    log.appendChild(div);
+  });
+}
+
+function renderAll() { renderCharPicker(); renderCharacter(); renderTasks(); renderMessages(); }
+
+// =========== Messages / Toast ===========
+function pushMessage(kind, text) {
+  const c = CHARACTERS[state.char];
+  const time = fmtTime(Date.now());
+  state.messages.push({ kind, text, from: c.name, time });
+  if (state.messages.length > 80) state.messages = state.messages.slice(-80);
+  save(); renderMessages();
+  showToast(kind, text, c);
+  // Haptic on supporting devices
+  if (navigator.vibrate) navigator.vibrate(kind === "nag" ? [40,30,40] : [25]);
+}
+
+function showToast(kind, text, c) {
+  const t = $("toast");
+  const tone = kind === "nag" ? "from-rose-500 to-rose-600" :
+               kind === "cheer" ? "from-emerald-500 to-emerald-600" :
+               "from-slate-700 to-slate-800";
+  const moodKey = kind === "nag" ? "angry" : kind === "cheer" ? "happy" : "calm";
+  t.innerHTML = `<div class="bg-gradient-to-br ${tone} text-white rounded-2xl shadow-2xl p-3.5 pop-in">
+    <div class="flex items-start gap-3">
+      <div class="text-2xl flex-shrink-0">${c.emoji[moodKey]}</div>
+      <div class="flex-1 min-w-0">
+        <div class="text-[10px] opacity-80 font-bold">${c.name}</div>
+        <div class="font-bold text-[13px] leading-snug">${escapeHtml(text)}</div>
+      </div>
+    </div></div>`;
+  t.classList.remove("hidden");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.add("hidden"), 4500);
+  // tap to dismiss
+  t.onclick = () => { t.classList.add("hidden"); clearTimeout(showToast._t); };
+}
+
+// =========== Bottom Sheet ===========
+function openSheet() {
+  $("sheetBackdrop").classList.remove("hidden");
+  const sheet = $("sheet");
+  sheet.style.transform = "translateY(0)";
+  setTimeout(() => $("taskInput").focus(), 280);
+}
+function closeSheet() {
+  $("sheetBackdrop").classList.add("hidden");
+  $("sheet").style.transform = "translateY(100%)";
+  $("taskInput").blur();
+}
+
+$("fab").onclick = () => {
+  // Default time: now + 1 hour, rounded to nearest 5min
+  const d = new Date(Date.now() + 60*60000);
+  d.setMinutes(Math.round(d.getMinutes()/5)*5, 0, 0);
+  $("timeInput").value = `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
+  $("taskInput").value = "";
+  openSheet();
+};
+$("sheetCancel").onclick = closeSheet;
+$("sheetBackdrop").onclick = closeSheet;
+
+// Drag-to-close on the sheet handle area
+(() => {
+  const sheet = $("sheet");
+  let startY = null, dy = 0;
+  sheet.addEventListener("touchstart", (e) => {
+    if (e.target.closest("input,button,form")) return;
+    startY = e.touches[0].clientY; dy = 0;
+  }, {passive:true});
+  sheet.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    dy = Math.max(0, e.touches[0].clientY - startY);
+    sheet.style.transition = "none";
+    sheet.style.transform = `translateY(${dy}px)`;
+  }, {passive:true});
+  sheet.addEventListener("touchend", () => {
+    if (startY === null) return;
+    sheet.style.transition = "";
+    if (dy > 80) closeSheet();
+    else sheet.style.transform = "translateY(0)";
+    startY = null;
+  });
+})();
+
+// =========== Form ===========
+$("taskForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const text = $("taskInput").value.trim();
+  const time = $("timeInput").value;
+  if (!text || !time) return;
+  let deadline = todayAt(time);
+  if (deadline < Date.now() - 60000) deadline += 86400000;
+  state.tasks.push({ id: uid(), text, deadline, done:false, createdAt:Date.now() });
+  save();
+  closeSheet();
+  renderAll();
+});
+
+$("taskList").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-act]");
+  if (!btn) return;
+  const id = btn.dataset.id;
+  const task = state.tasks.find(t=>t.id===id);
+  if (!task) return;
+  if (btn.dataset.act === "toggle") {
+    if (!task.done) {
+      task.done = true;
+      task.completedAt = Date.now();
+      const c = CHARACTERS[state.char];
+      pushMessage("cheer", pick(c.cheer));
+    } else {
+      task.done = false;
+      delete task.completedAt;
+    }
+  } else if (btn.dataset.act === "del") {
+    state.tasks = state.tasks.filter(t=>t.id!==id);
+  }
+  save(); renderAll();
+});
+
+$("resetBtn").addEventListener("click", () => {
+  if (confirm("진짜 다 초기화할 거야? 미룬 흔적까지 다 사라진다?")) {
+    state = { tasks:[], char: state.char, messages:[], notifiedIds:[] };
+    save(); renderAll();
+  }
+});
+
+// =========== Watchdog ===========
+function checkOverdue() {
+  const now = Date.now();
+  const c = CHARACTERS[state.char];
+  let nagged = false;
+  state.tasks.forEach(t => {
+    if (t.done) return;
+    if (now > t.deadline) {
+      const overdueMin = Math.floor((now - t.deadline) / 60000);
+      const triggers = [0, 5, 15, 30, 60, 90, 120, 180, 240];
+      const triggerIdx = triggers.findIndex(m => overdueMin >= m && overdueMin < m + 1);
+      const tag = `${t.id}_${triggerIdx >= 0 ? triggers[triggerIdx] : Math.floor(overdueMin/30)*30}`;
+      if (triggerIdx >= 0 && !state.notifiedIds.includes(tag)) {
+        state.notifiedIds.push(tag);
+        if (state.notifiedIds.length > 200) state.notifiedIds = state.notifiedIds.slice(-200);
+        pushMessage("nag", `[${t.text}] ${pick(c.nag)}`);
+        nagged = true;
+      }
+    }
+  });
+  renderCharacter(); renderTasks();
+  if (nagged) save();
+}
+
+// Init
+renderAll();
+setInterval(checkOverdue, 20000);
+setInterval(renderAll, 60000);
+checkOverdue();
+
+// Refresh when returning from background
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { checkOverdue(); renderAll(); }
+});
+</script>
+</body>
+</html>
